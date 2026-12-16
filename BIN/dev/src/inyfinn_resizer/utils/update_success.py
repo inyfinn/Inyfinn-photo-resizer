@@ -20,7 +20,8 @@ def mark_pending_success(target_version: str) -> None:
     )
 
 
-def consume_pending_success(current_version: str) -> str | None:
+def consume_pending_update(current_version: str) -> tuple[str, bool] | None:
+    """(wersja docelowa, czy się udało) po próbie instalacji; None, gdy próby nie było."""
     path = _marker_path()
     if not path.is_file():
         return None
@@ -31,6 +32,13 @@ def consume_pending_success(current_version: str) -> str | None:
         path.unlink(missing_ok=True)
         return None
     path.unlink(missing_ok=True)
-    if target and target == current_version:
-        return target
+    if not target:
+        return None
+    return target, target == current_version
+
+
+def consume_pending_success(current_version: str) -> str | None:
+    result = consume_pending_update(current_version)
+    if result and result[1]:
+        return result[0]
     return None

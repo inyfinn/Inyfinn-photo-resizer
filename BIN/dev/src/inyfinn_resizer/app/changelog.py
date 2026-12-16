@@ -26,6 +26,8 @@ CHANGELOG: list[tuple[str, str, list[str]]] = [
             "Kolory zostają: zdjęcie z profilem (np. Adobe RGB) jest przed zapisem przeliczane na sRGB. Wcześniej WebP i AVIF z takiego zdjęcia wychodziły z wyblakłymi kolorami.",
             "W ustawieniach formatu jest jedno pole „Zachowaj dane zdjęcia (aparat, autor, historia)” dla wszystkich formatów. TIFF zachowuje profil kolorów.",
             "Sprawdzanie aktualizacji działa też na świeżym Windows (wcześniej błąd certyfikatu i aktualizacja się nie pojawiała).",
+            "Gdy aktualizacja się nie uda, program mówi po ludzku dlaczego i daje przycisk „Pobierz ręcznie” do strony z najnowszą wersją. Techniczne logi są pod „Pokaż szczegóły”. Ten przycisk jest też zawsze w oknie Aktualizacje.",
+            "Okna instalacji aktualizacji są w stylu Dobra Kaloria.",
         ],
     ),
     (

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
 from inyfinn_resizer import __version__
 from inyfinn_resizer.app.dialogs.base_dialog import DIALOG_STACK_GAP, AppDialog, apply_dialog_layout
+from inyfinn_resizer.utils.update_errors import friendly_update_error
 
 
 class UpdateDialog(AppDialog):
@@ -25,6 +26,19 @@ class UpdateDialog(AppDialog):
         self._status.setWordWrap(True)
         self._status.setObjectName("updateDialogStatus")
         root.addWidget(self._status)
+
+        # Techniczny tekst błędu tylko na żądanie.
+        self._details_btn = QPushButton("Pokaż szczegóły")
+        self.polish_button(self._details_btn, link=True)
+        self._details_btn.clicked.connect(self._toggle_details)
+        self._details_btn.hide()
+        root.addWidget(self._details_btn, 0, Qt.AlignLeft)
+        self._details = QLabel()
+        self._details.setObjectName("updateDialogHint")
+        self._details.setWordWrap(True)
+        self._details.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._details.hide()
+        root.addWidget(self._details)
 
         self._hint = QLabel(
             "Pakiet pobiera się w tle — możesz normalnie korzystać z aplikacji. "
@@ -49,15 +63,43 @@ class UpdateDialog(AppDialog):
         self._action_btn.clicked.connect(self.install_requested.emit)
         root.addWidget(self._action_btn, 0, Qt.AlignRight)
 
+        # Zawsze widoczne: gdy auto-aktualizacja zawiedzie, nowa wersja jest o jedno kliknięcie.
+        buttons = QHBoxLayout()
+        self._manual_btn = QPushButton("Pobierz ręcznie")
+        self.polish_button(self._manual_btn, link=True)
+        self._manual_btn.setObjectName("updateDialogManual")
+        self._manual_btn.setToolTip("Otwiera stronę z najnowszą wersją (plik setup.exe)")
+        self._manual_btn.clicked.connect(self._open_releases)
+        buttons.addWidget(self._manual_btn)
+        buttons.addStretch(1)
         self._close_btn = QPushButton("Zamknij")
         self.polish_button(self._close_btn, link=True)
         self._close_btn.clicked.connect(self.close)
-        root.addWidget(self._close_btn, 0, Qt.AlignRight)
+        buttons.addWidget(self._close_btn)
+        root.addLayout(buttons)
 
         self._ready_version: str | None = None
 
+    def _set_details(self, message: str) -> None:
+        self._details.setText(message)
+        self._details.hide()
+        self._details_btn.setText("Pokaż szczegóły")
+        self._details_btn.setVisible(bool(message))
+
+    def _toggle_details(self) -> None:
+        show = not self._details.isVisible()
+        self._details.setVisible(show)
+        self._details_btn.setText("Ukryj szczegóły" if show else "Pokaż szczegóły")
+        self.adjustSize()
+
+    def _open_releases(self) -> None:
+        from inyfinn_resizer.app.update_manager import UpdateManager
+
+        UpdateManager.open_releases_page()
+
     def set_checking(self) -> None:
         self._status.setText("Sprawdzanie nowej wersji na GitHub…")
+        self._set_details("")
         self._hint.hide()
         self._progress.hide()
         self._action_btn.hide()
@@ -70,13 +112,18 @@ class UpdateDialog(AppDialog):
         self._action_btn.hide()
 
     def set_check_failed(self, message: str) -> None:
-        self._status.setText(f"Nie udało się sprawdzić aktualizacji.\n{message}")
+        self._status.setText(
+            f"Nie udało się sprawdzić aktualizacji. {friendly_update_error(message)}\n\n"
+            "Najnowszą wersję pobierzesz też przyciskiem „Pobierz ręcznie”."
+        )
+        self._set_details(message)
         self._hint.hide()
         self._progress.hide()
         self._action_btn.hide()
 
     def set_update_available(self, version: str, *, cached: bool) -> None:
         self._ready_version = version
+        self._set_details("")
         self._status.setText(
             f"Dostępna nowa wersja: {version}\n"
             f"Obecna wersja: {__version__}"
@@ -118,7 +165,11 @@ class UpdateDialog(AppDialog):
 
     def set_download_failed(self, message: str) -> None:
         self._progress.hide()
-        self._status.setText(f"Pobieranie nie powiodło się.\n{message}")
+        self._status.setText(
+            f"Pobieranie nie powiodło się. {friendly_update_error(message)}\n\n"
+            "Spróbuj jeszcze raz albo kliknij „Pobierz ręcznie”."
+        )
+        self._set_details(message)
         if self._ready_version:
             self._action_btn.setText("Pobierz i zainstaluj")
             self._action_btn.setEnabled(True)
@@ -127,3 +178,52 @@ class UpdateDialog(AppDialog):
     @property
     def target_version(self) -> str | None:
         return self._ready_version
+
+
+class ManualDownloadDialog(AppDialog):
+    """Aktualizacja się nie udała: zdanie po ludzku, techniczne logi pod „Pokaż szczegóły”, ręczne pobranie."""
+
+    def __init__(self, text: str, details: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Aktualizacja")
+        self.setMinimumWidth(460)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+
+        root = QVBoxLayout(self)
+        apply_dialog_layout(root, spacing=DIALOG_STACK_GAP)
+
+        status = QLabel(text)
+        status.setWordWrap(True)
+        status.setObjectName("updateDialogStatus")
+        root.addWidget(status)
+
+        self._details_btn = QPushButton("Pokaż szczegóły")
+        self.polish_button(self._details_btn, link=True)
+        self._details_btn.clicked.connect(self._toggle_details)
+        self._details_btn.setVisible(bool(details))
+        root.addWidget(self._details_btn, 0, Qt.AlignLeft)
+        self._details = QLabel(details)
+        self._details.setObjectName("updateDialogHint")
+        self._details.setWordWrap(True)
+        self._details.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._details.hide()
+        root.addWidget(self._details)
+
+        buttons = QHBoxLayout()
+        close = QPushButton("Zamknij")
+        self.polish_button(close, link=True)
+        close.clicked.connect(self.reject)
+        buttons.addWidget(close)
+        buttons.addStretch(1)
+        download = QPushButton("Pobierz ręcznie")
+        self.polish_button(download, primary=True)
+        download.setDefault(True)
+        download.clicked.connect(self.accept)
+        buttons.addWidget(download)
+        root.addLayout(buttons)
+
+    def _toggle_details(self) -> None:
+        show = not self._details.isVisible()
+        self._details.setVisible(show)
+        self._details_btn.setText("Ukryj szczegóły" if show else "Pokaż szczegóły")
+        self.adjustSize()

@@ -7,6 +7,11 @@ import tempfile
 from pathlib import Path
 
 from inyfinn_resizer.utils.install_layout import install_layout
+from inyfinn_resizer.utils.update_config import RELEASES_PAGE_URL
+from inyfinn_resizer.utils.update_ui_ps import DK_UI_PS
+
+# Czcionki DK z paczki programu (Lato, Mindset) dla okien skryptu.
+_FONTS_DIR = Path(__file__).resolve().parent.parent / "app" / "themes" / "fonts"
 
 
 def _ps_literal(path: Path) -> str:
@@ -78,6 +83,8 @@ $Launcher = '{_ps_literal(launcher)}'
 $PackageDir = '{_ps_literal(package_dir)}'
 $LogPath = '{_ps_literal(log_path)}'
 $Layout = '{layout}'
+$ReleasesUrl = '{RELEASES_PAGE_URL}'
+$FontsDir = '{_ps_literal(_FONTS_DIR)}'
 
 function Write-Log {{
     param([string]$Message)
@@ -92,54 +99,44 @@ function Update-Ui {{
     if ($script:StatusLabel) {{
         $script:StatusLabel.Text = $Status
     }}
-    if ($script:ProgressBar -and $Percent -ge 0) {{
-        $script:ProgressBar.Value = [Math]::Min(100, [Math]::Max(0, $Percent))
+    if ($script:ProgressFill -and $Percent -ge 0) {{
+        $pct = [Math]::Min(100, [Math]::Max(0, $Percent))
+        $script:ProgressFill.Width = [int]($script:ProgressFill.Parent.Width * $pct / 100)
     }}
     [System.Windows.Forms.Application]::DoEvents()
 }}
+{DK_UI_PS}
 
 function Show-InstallError {{
     param([string]$Message)
     Write-Log "ERROR: $Message"
-    [System.Windows.Forms.MessageBox]::Show(
-        $Message,
-        "Aktualizacja Inyfinn Photo Resizer",
-        [System.Windows.Forms.MessageBoxButtons]::OK,
-        [System.Windows.Forms.MessageBoxIcon]::Error
-    ) | Out-Null
+    if ($script:form -and $script:form.Visible) {{ $script:form.Hide() }}
+    # Ten komunikat zastępuje ten po restarcie programu, więc zdejmujemy znacznik próby.
+    Remove-Item -LiteralPath (Join-Path (Split-Path -Parent $PackageDir) "pending_success.json") -Force -ErrorAction SilentlyContinue
+    # Po ludzku na wierzchu, techniczny tekst dopiero pod "Pokaż szczegóły".
+    $nb = [char]0x00A0
+    $low = $Message.ToLower()
+    $why = "Coś na tym komputerze przerwało aktualizację."
+    if ($low -match "używany przez inny proces|being used by another process") {{
+        $why = "Jakiś plik programu był jeszcze otwarty, np. przez antywirusa albo drugie$($nb)okno$($nb)programu."
+    }} elseif ($low -match "nie można odnaleźć|cannot find|could not find") {{
+        $why = "Pobrany pakiet zniknął z dysku albo nie pobrał się do końca."
+    }} elseif ($low -match "odmowa dostępu|access is denied|access to the path") {{
+        $why = "Windows nie pozwolił podmienić plików programu."
+    }} elseif ($low -match "robocopy") {{
+        $why = "Nie udało się skopiować nowych plików programu."
+    }}
+    $body = "$why`n`nNajprościej zainstalować nową wersję ręcznie: pobierz plik setup.exe i$($nb)uruchom go. Zajmie to minutę."
+    $details = $Message + "`n`nDziennik: " + $LogPath
+    if (Show-DkErrorDialog "Nie udało się zainstalować wersji $Version" $body $details) {{
+        Write-Log "Otwieram stronę ręcznego pobrania: $ReleasesUrl"
+        try {{ Start-Process $ReleasesUrl }} catch {{ Write-Log "Nie udało się otworzyć strony: $($_.Exception.Message)" }}
+    }}
+    # Stara wersja wraca do pracy, jeśli jej pliki nadal działają.
+    try {{ Start-Process -FilePath $Launcher }} catch {{ Write-Log "Nie udało się uruchomić starej wersji: $($_.Exception.Message)" }}
 }}
 
-$form = New-Object System.Windows.Forms.Form
-$form.Text = "Aktualizacja Inyfinn Photo Resizer"
-$form.Size = New-Object System.Drawing.Size(480, 170)
-$form.StartPosition = "CenterScreen"
-$form.FormBorderStyle = "FixedDialog"
-$form.MaximizeBox = $false
-$form.MinimizeBox = $false
-$form.TopMost = $true
-
-$title = New-Object System.Windows.Forms.Label
-$title.Location = New-Object System.Drawing.Point(16, 14)
-$title.Size = New-Object System.Drawing.Size(440, 22)
-$title.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
-$title.Text = "Instalacja wersji $Version"
-$form.Controls.Add($title)
-
-$script:StatusLabel = New-Object System.Windows.Forms.Label
-$script:StatusLabel.Location = New-Object System.Drawing.Point(16, 42)
-$script:StatusLabel.Size = New-Object System.Drawing.Size(440, 36)
-$script:StatusLabel.Text = "Zamykanie aplikacji…"
-$form.Controls.Add($script:StatusLabel)
-
-$script:ProgressBar = New-Object System.Windows.Forms.ProgressBar
-$script:ProgressBar.Location = New-Object System.Drawing.Point(16, 84)
-$script:ProgressBar.Size = New-Object System.Drawing.Size(440, 22)
-$script:ProgressBar.Style = "Continuous"
-$script:ProgressBar.Minimum = 0
-$script:ProgressBar.Maximum = 100
-$script:ProgressBar.Value = 0
-$form.Controls.Add($script:ProgressBar)
-
+$form = New-DkProgressForm $Version
 $form.Add_Shown({{ $form.Activate() }})
 $form.Show()
 Update-Ui "Przygotowanie aktualizacji do wersji $Version…" 5

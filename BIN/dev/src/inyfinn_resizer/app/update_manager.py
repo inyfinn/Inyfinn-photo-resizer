@@ -7,12 +7,13 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QWidget
 
 from inyfinn_resizer import __version__
-from inyfinn_resizer.app.dialogs.message_boxes import ask_yes_no, show_critical, show_info
-from inyfinn_resizer.app.dialogs.update_dialog import UpdateDialog
+from inyfinn_resizer.app.dialogs.message_boxes import ask_yes_no, show_info
+from inyfinn_resizer.app.dialogs.update_dialog import ManualDownloadDialog, UpdateDialog
 from inyfinn_resizer.app.user_settings import (
     load_update_auto_check,
     save_last_update_check,
@@ -27,11 +28,23 @@ from inyfinn_resizer.utils.update_cache import (
     cleanup_orphans,
     find_cached,
     package_dir,
+    updates_dir,
 )
 from inyfinn_resizer.utils.update_release import ReleaseInfo
-from inyfinn_resizer.utils.update_success import consume_pending_success, mark_pending_success
+from inyfinn_resizer.utils.update_config import RELEASES_PAGE_URL
+from inyfinn_resizer.utils.update_errors import friendly_update_error
+from inyfinn_resizer.utils.update_success import consume_pending_update, mark_pending_success
 from inyfinn_resizer.utils.version_compare import is_newer
 from inyfinn_resizer.workers.update_worker import CheckThread, DownloadThread, UpdateWorker
+
+
+def _last_install_log(lines: int = 15) -> str:
+    """Koniec dziennika skryptu instalacji (do „Szczegółów”), pusty, gdy go nie ma."""
+    try:
+        text = (updates_dir() / "update-install.log").read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return ""
+    return "\n".join(text.splitlines()[-lines:])
 
 
 class UpdateManager(QObject):
@@ -99,8 +112,18 @@ class UpdateManager(QObject):
         QTimer.singleShot(400, lambda: self.check_now(force=True))
 
     def _show_post_update_notice(self) -> None:
-        version = consume_pending_success(__version__)
-        if not version:
+        result = consume_pending_update(__version__)
+        if not result:
+            return
+        version, ok = result
+        if not ok:
+            # Skrypt instalacji padł bez własnego komunikatu: druga siatka, ręczne pobranie.
+            log_event("Aktualizacja", f"v{version} nie zainstalowała się (jest {__version__})")
+            if is_newer(version, __version__):
+                self._offer_manual_download(
+                    f"Nie udało się zainstalować wersji {version}. Nadal masz wersję {__version__}.",
+                    _last_install_log(),
+                )
             return
         show_info(
             self._window,
@@ -108,6 +131,20 @@ class UpdateManager(QObject):
             f"Udało się zaktualizować do wersji {version}.",
         )
         log_event("Aktualizacja", f"potwierdzono v{version} po restarcie")
+
+    @staticmethod
+    def open_releases_page() -> None:
+        log_event("Aktualizacja", "otwarto stronę ręcznego pobrania")
+        QDesktopServices.openUrl(QUrl(RELEASES_PAGE_URL))
+
+    def _offer_manual_download(self, headline: str, details: str = "") -> None:
+        why = friendly_update_error(details) if details else ""
+        text = headline + (f"\n{why}" if why else "") + (
+            "\n\nNajprościej zainstalować nową wersję ręcznie: pobierz plik setup.exe "
+            "i uruchom go. Zajmie to minutę."
+        )
+        if ManualDownloadDialog(text, details, self._window).exec():
+            self.open_releases_page()
 
     def open_manual_dialog(self) -> None:
         if not self.is_supported():
@@ -390,12 +427,9 @@ class UpdateManager(QObject):
             self._launch_installer(script)
         except Exception as exc:  # noqa: BLE001 — instalator NIGDY nie może cicho paść
             log_event("Aktualizacja", f"BŁĄD uruchomienia instalatora: {exc!r}")
-            show_critical(
-                self._window,
-                "Instalacja aktualizacji",
-                "Nie udało się uruchomić instalatora aktualizacji.\n\n"
-                f"Szczegóły: {exc}\n\n"
-                "Spróbuj ponownie lub pobierz nową wersję ręcznie z GitHub.",
+            self._offer_manual_download(
+                f"Nie udało się zainstalować wersji {target}. Twoja wersja działa dalej.",
+                repr(exc),
             )
             return
 

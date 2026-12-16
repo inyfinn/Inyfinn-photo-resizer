@@ -7,6 +7,8 @@ GITHUB_REPO = "Inyfinn-photo-resizer"
 RELEASES_LATEST_URL = (
     f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
 )
+# Strona z najnowszym wydaniem: ręczne pobranie, gdy auto-aktualizacja zawiedzie.
+RELEASES_PAGE_URL = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
 USER_AGENT = "InyfinnPhotoResizer-Updater/1"
 ASSET_FILENAME_PREFIX = "InyfinnPhotoResizer-v"
 ASSET_FILENAME_SUFFIX = ".zip"
