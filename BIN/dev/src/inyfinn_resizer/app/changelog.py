@@ -23,7 +23,7 @@ CHANGELOG: list[tuple[str, str, list[str]]] = [
         "2026-12-16",
         [
             "Po zmniejszeniu okna odstępy same się zagęszczają, a okna nie da się zmniejszyć tak, żeby dół (rząd Jakość) był ucięty.",
-            "Aktualizacja nie przerywa się już błędem „plik llvmlite.dll jest używany przez inny proces”: każda próba rozpakowuje się do nowego folderu i ponawia do 5 razy.",
+            "Aktualizacja nie przerywa się już błędem „plik llvmlite.dll jest używany przez inny proces”: każda próba rozpakowuje się do nowego folderu (bez modułu Expand-Archive, który w czystym Windows bywa niedostępny) i ponawia do 5 razy.",
         ],
     ),
     (

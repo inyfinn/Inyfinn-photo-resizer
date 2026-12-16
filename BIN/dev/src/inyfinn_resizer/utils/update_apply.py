@@ -174,7 +174,10 @@ try {{
         $tempExtract = Join-Path $env:TEMP ("inyfinn-update-" + $Version + "-" + (Get-Date -Format 'yyyyMMddHHmmss') + "-" + $attempt)
         try {{
             New-Item -ItemType Directory -Force -Path $tempExtract | Out-Null
-            Expand-Archive -LiteralPath $ZipPath -DestinationPath $tempExtract -Force
+            # .NET zamiast Expand-Archive: w czystym Windows (Sandbox, 16.12.2026) moduł Microsoft.PowerShell.Archive
+            # potrafi się nie załadować i aktualizacja padała przy rozpakowaniu.
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $tempExtract)
             break
         }} catch {{
             Write-Log "Rozpakowanie próba $attempt nieudane: $($_.Exception.Message)"
