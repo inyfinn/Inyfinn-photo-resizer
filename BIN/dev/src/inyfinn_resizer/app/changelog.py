@@ -19,6 +19,14 @@ from inyfinn_resizer.app.widgets.layout_helpers import SECTION_GAP
 # Najnowsza wersja pierwsza. Aktualizuj przy każdym wydaniu.
 CHANGELOG: list[tuple[str, str, list[str]]] = [
     (
+        "2.6.12",
+        "2026-12-16",
+        [
+            "Po zmniejszeniu okna odstępy same się zagęszczają, a okna nie da się zmniejszyć tak, żeby dół (rząd Jakość) był ucięty.",
+            "Aktualizacja nie przerywa się już błędem „plik llvmlite.dll jest używany przez inny proces”: każda próba rozpakowuje się do nowego folderu i ponawia do 5 razy.",
+        ],
+    ),
+    (
         "2.6.11",
         "2026-11-18",
         [

@@ -961,3 +961,12 @@ def test_theme_toggle_keeps_uppercase_labels_and_icon_button_sizes(make_window, 
                 assert btn.minimumSize() == btn.maximumSize() and btn.minimumWidth() == btn.minimumHeight() >= 36
     finally:
         apply_theme(app, "dobra-kaloria-zielen-jasny")
+
+
+def test_min_height_is_tight_need_so_manual_shrink_never_clips():
+    """2.6.12: okno zmniejszone ręcznie nie zejdzie poniżej treści przy najciaśniejszych odstępach (ucięty rząd Jakość)."""
+    res = _fit(QRect(0, 0, 1920, 1080))
+    assert res.level == 0
+    assert res.min_client.height() == NEED[-1].height()
+    small = _fit(QRect(0, 0, 1366, 768))  # ekran niższy niż treść: minimum nie przekracza ekranu
+    assert small.min_client.height() <= 768 - FRAME.top() - FRAME.bottom()

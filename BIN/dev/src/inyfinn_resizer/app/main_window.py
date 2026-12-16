@@ -265,6 +265,7 @@ class MainWindow(QMainWindow):
         self._fitting = False
         self._measure_w: int | None = None  # szerokość okna, przy której ``_measure_needed`` liczy zawijanie (tryb prosty)
         self._refit_pending = False
+        self._density_size: QSize | None = None  # rozmiar, dla którego ostatnio dobrano gęstość po zmianie rozmiaru
         self._fit_size: QSize | None = None  # ostatni rozmiar klienta ustawiony przez program (nie przez usera)
         self._saved_splitter: list[int] | None = None
         self._last_fit = None  # ostatni FitResult (diagnostyka, testy)
@@ -338,6 +339,29 @@ class MainWindow(QMainWindow):
             self._conversion_overlay.setGeometry(self.centralWidget().rect())
         if hasattr(self, "_update_manager"):
             self._update_manager.reposition_toast()
+        if getattr(self, "_fit_ready", False) and not self._fitting:
+            QTimer.singleShot(60, self._density_for_current_size)
+
+    def _density_for_current_size(self) -> None:
+        """2.6.12: okno zmniejszone ręcznie (przeciągnięcie, przyciąganie do krawędzi) — odstępy maleją, zanim treść
+        trafi pod przewijanie. Wcześniej gęstość liczyła się tylko przy starcie i zmianie trybu, więc dół widoku
+        (rząd Jakość) był ucinany przy odstępach 70 px."""
+        if self._fitting or not self._fit_ready or not self.isVisible() or self.size() == self._density_size:
+            return
+        self._fitting = True
+        try:
+            self._measure_w = self.width()
+            level = len(DENSITIES) - 1
+            for lv in range(len(DENSITIES)):
+                if self._measure_needed(lv).height() <= self.height():
+                    level = lv
+                    break
+            self._apply_density(level)
+            self._flush_layouts()
+            self._density_size = QSize(self.size())
+        finally:
+            self._measure_w = None
+            self._fitting = False
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -663,6 +687,7 @@ class MainWindow(QMainWindow):
                     self._preview_body.setVisible(False)
                     self._flush_layouts()
             self.move(result.pos)
+            self._density_size = QSize(self.size())
             if initial or mode_switch or self.size() != before:
                 self._fit_size = QSize(self.size())  # baza dla „user zmienił rozmiar ręcznie”
         finally:

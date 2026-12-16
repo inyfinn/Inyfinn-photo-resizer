@@ -147,11 +147,11 @@ Update-Ui "Przygotowanie aktualizacji do wersji $Version…" 5
 try {{
     Write-Log "Start instalacji v$Version do $InstallRoot (layout=$Layout)"
 
-    # Tylko procesy z aktualizowanego folderu — inne kopie aplikacji zostają nietknięte.
+    # Każdy proces uruchomiony z aktualizowanego folderu (nie tylko po nazwie) — inne kopie aplikacji zostają nietknięte.
     function Get-AppProcesses {{
         $prefix = $InstallRoot.TrimEnd('\') + '\'
-        Get-Process -Name "InyfinnPhotoResizer" -ErrorAction SilentlyContinue |
-            Where-Object {{ $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }}
+        Get-Process -ErrorAction SilentlyContinue |
+            Where-Object {{ $_.Id -ne $PID -and $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }}
     }}
 
     Update-Ui "Oczekiwanie na zamknięcie aplikacji…" 10
@@ -168,10 +168,20 @@ try {{
     }}
 
     Update-Ui "Rozpakowywanie pakietu aktualizacji…" 25
-    $tempExtract = Join-Path $env:TEMP ("inyfinn-update-" + $Version)
-    if (Test-Path $tempExtract) {{ Remove-Item $tempExtract -Recurse -Force }}
-    New-Item -ItemType Directory -Force -Path $tempExtract | Out-Null
-    Expand-Archive -LiteralPath $ZipPath -DestinationPath $tempExtract -Force
+    # 2.6.12: za każdym razem nowy folder. Stary z nieudanej próby bywa zablokowany (antywirus skanuje świeże DLL,
+    # np. llvmlite.dll) i nadpisywanie go kończyło się błędem „plik jest używany przez inny proces”.
+    for ($attempt = 1; $attempt -le 5; $attempt++) {{
+        $tempExtract = Join-Path $env:TEMP ("inyfinn-update-" + $Version + "-" + (Get-Date -Format 'yyyyMMddHHmmss') + "-" + $attempt)
+        try {{
+            New-Item -ItemType Directory -Force -Path $tempExtract | Out-Null
+            Expand-Archive -LiteralPath $ZipPath -DestinationPath $tempExtract -Force
+            break
+        }} catch {{
+            Write-Log "Rozpakowanie próba $attempt nieudane: $($_.Exception.Message)"
+            if ($attempt -eq 5) {{ throw }}
+            Start-Sleep -Seconds 3
+        }}
+    }}
     Write-Log "Rozpakowano do $tempExtract"
 
     function Invoke-RobocopyRetry {{

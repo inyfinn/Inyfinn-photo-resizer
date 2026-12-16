@@ -120,7 +120,12 @@ def fit_window_size(
             height = saved.height()
 
     # Minimum okna: preferowane (np. 1180×700), nie mniejsze niż minimum układu (need.width), nigdy większe niż ekran.
-    min_c = QSize(min(max(min_client.width(), need.width()), max_w), min(min_client.height(), max_h))
+    # 2.6.12: wysokość też nie mniejsza niż treść przy najciaśniejszych odstępach — ręcznie zmniejszone okno nie ucina dołu.
+    tight = need if level == levels - 1 else measure(levels - 1)
+    min_c = QSize(
+        min(max(min_client.width(), need.width()), max_w),
+        min(max(min_client.height(), tight.height()), max_h),
+    )
     width = max(width, min_c.width())
     height = max(height, min_c.height())
 
