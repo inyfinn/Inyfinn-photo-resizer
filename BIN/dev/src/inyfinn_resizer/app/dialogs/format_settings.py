@@ -180,7 +180,6 @@ class FormatSettingsDialog(AppDialog):
         self._avif_rgb_only: QCheckBox | None = None
         self._avif_cap: QCheckBox | None = None
         self._avif_max_kb: QSpinBox | None = None
-        self._avif_keep_meta: QCheckBox | None = None
         self._advanced_panel: AdvancedSettingsPanel | None = None
 
         layout = QVBoxLayout(self)
@@ -210,6 +209,14 @@ class FormatSettingsDialog(AppDialog):
             anchor_lay.addWidget(btn)
         anchor_lay.addStretch(1)
         layout.addWidget(anchor_bar)
+
+        # Jedno pole dla wszystkich formatów (decyzja 16.12.2026): domyślnie program usuwa dane ze zdjęcia.
+        self._keep_meta = QCheckBox("Zachowaj dane zdjęcia (aparat, autor, historia)")
+        self._keep_meta.setToolTip(
+            "Plik będzie większy. Bez zaznaczenia program usuwa EXIF, XMP, IPTC i miniatury; "
+            "kolory zostają przeliczone na sRGB."
+        )
+        layout.addWidget(self._keep_meta)
 
         # Jedna przewijana strona: sekcja na format, szary panel (L1) z siatką etykieta | pole.
         page = QWidget()
@@ -387,8 +394,6 @@ class FormatSettingsDialog(AppDialog):
         self._jpeg_progressive = QCheckBox("Postępowy JPEG")
         self._jpeg_progressive.setToolTip("Plik ładuje się stopniowo w przeglądarce (jak rozmyty podgląd).")
         fl.addRow(self._jpeg_progressive)
-        self._keep_meta = QCheckBox("Zachowaj dane EXIF / IPTC")
-        fl.addRow(self._keep_meta)
         return w
 
     def _png_tab(self) -> QWidget:
@@ -408,9 +413,6 @@ class FormatSettingsDialog(AppDialog):
         self._png_lossless = QCheckBox("Tylko bezstratny (oxipng)")
         self._png_lossless.setToolTip("Bez pngquant — tylko lekka optymalizacja bez utraty jakości.")
         fl.addRow(self._png_lossless)
-        cb = QCheckBox("Zachowaj dane EXIF / IPTC")
-        cb.setChecked(self._opts.keep_metadata)
-        fl.addRow(cb)
         return w
 
     def _webp_tab(self) -> QWidget:
@@ -418,9 +420,6 @@ class FormatSettingsDialog(AppDialog):
         self._webp_lossless = QCheckBox("Bezstratny WebP")
         self._webp_lossless.setToolTip("Większy plik, zero strat — jak archiwum.")
         fl.addRow(self._webp_lossless)
-        cb = QCheckBox("Zachowaj dane EXIF / IPTC")
-        cb.setChecked(self._opts.keep_metadata)
-        fl.addRow(cb)
         return w
 
     def _gif_tab(self) -> QWidget:
@@ -544,9 +543,6 @@ class FormatSettingsDialog(AppDialog):
         )
         fl.addRow("Rozmiar:", self._video_scale)
 
-        cb = QCheckBox("Zachowaj dane EXIF / IPTC")
-        cb.setChecked(self._opts.keep_metadata)
-        fl.addRow(cb)
         return w
 
     def _avif_tab(self) -> QWidget:
@@ -574,9 +570,6 @@ class FormatSettingsDialog(AppDialog):
         cap_wrap.setLayout(cap_row)
         fl.addRow("Waga:", cap_wrap)
         self._avif_cap.toggled.connect(self._avif_max_kb.setEnabled)
-
-        self._avif_keep_meta = QCheckBox("Zachowaj dane EXIF / ICC (wyłączone przy bitmapie RGB)")
-        fl.addRow(self._avif_keep_meta)
         return w
 
     def _apply_brand_gradient_preset(self) -> None:
@@ -765,8 +758,6 @@ class FormatSettingsDialog(AppDialog):
             kb = self._opts.avif_max_kb if self._opts.avif_max_kb is not None else 500
             self._avif_max_kb.setValue(int(kb))
             self._avif_max_kb.setEnabled(self._opts.avif_max_kb is not None)
-        if self._avif_keep_meta:
-            self._avif_keep_meta.setChecked(self._opts.keep_metadata)
         self._sync_matte_controls()
         self._sync_gif_mode_controls()
         self._sync_video_controls()
@@ -831,8 +822,6 @@ class FormatSettingsDialog(AppDialog):
             self._opts.avif_max_kb = (
                 float(self._avif_max_kb.value()) if self._avif_cap.isChecked() else None
             )
-        if self._avif_keep_meta:
-            self._opts.keep_metadata = self._avif_keep_meta.isChecked()
         if self._opts.gif_from_quality and self._opts.gif_mode == "quality":
             self._opts.gif_max_colors = palette_colors_for_quality(self._opts.quality)
             self._opts.gif_lossy = gif_lossy_for_quality(self._opts.quality)

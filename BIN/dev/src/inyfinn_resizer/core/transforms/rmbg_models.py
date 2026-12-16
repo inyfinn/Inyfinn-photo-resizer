@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 from inyfinn_resizer.utils.paths import rmbg_models_dir
+from inyfinn_resizer.utils.net import urlopen as net_urlopen
 
 _BASE_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0"
 _USER_AGENT = "InyfinnPhotoResizer-Models/1"
@@ -177,7 +178,7 @@ def download_model(
         if existing:
             headers["Range"] = f"bytes={existing}-"
         req = urllib.request.Request(spec.url, headers=headers)
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with net_urlopen(req, timeout=60) as resp:
             if existing and getattr(resp, "status", 200) != 206:
                 # Serwer zignorował Range — zaczynamy od zera.
                 existing = 0

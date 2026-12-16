@@ -17,6 +17,7 @@ from inyfinn_resizer.utils.update_cache import (
 )
 from inyfinn_resizer.utils.update_config import DOWNLOAD_CHUNK_BYTES, USER_AGENT
 from inyfinn_resizer.utils.update_release import ReleaseInfo, fetch_latest_release
+from inyfinn_resizer.utils.net import urlopen as net_urlopen
 
 _PROGRESS_EMIT_INTERVAL_SEC = 0.5
 
@@ -89,7 +90,7 @@ class UpdateWorker(QObject):
                 headers["Range"] = f"bytes={existing}-"
 
             req = urllib.request.Request(release.download_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with net_urlopen(req, timeout=60) as resp:
                 code = getattr(resp, "status", 200) or 200
                 total_header = resp.headers.get("Content-Length")
                 total = int(total_header) if total_header else (release.size or 0)

@@ -14,6 +14,7 @@ from inyfinn_resizer.utils.update_config import (
     USER_AGENT,
 )
 from inyfinn_resizer.utils.version_compare import normalize_version
+from inyfinn_resizer.utils.net import urlopen as net_urlopen
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ def _fetch_json(url: str) -> dict:
             "User-Agent": USER_AGENT,
         },
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with net_urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 

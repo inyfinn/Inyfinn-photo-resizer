@@ -84,7 +84,6 @@ class MetadataPolicy:
     keep_iptc: bool = True
     keep_xmp: bool = True
     strip_all: bool = False
-    icc_to_srgb: bool = True
 
 
 DEFAULT_QUALITY = 50
@@ -97,7 +96,7 @@ class FormatOptions:
     lossless: bool = False
     progressive: bool = True
     optimize: bool = True
-    keep_metadata: bool = True
+    keep_metadata: bool = False  # domyślnie usuwamy EXIF/XMP/IPTC/miniatury; kolory idą przez sRGB
     rgb_bitmap_only: bool = True
     avif_max_kb: float | None = None
     subsampling: str = "auto"  # JPEG: auto (4:4:4 od jakości 70) | full | reduced
@@ -284,7 +283,6 @@ def job_to_dict(job: JobSpec) -> dict[str, Any]:
             "keep_exif": md.keep_exif,
             "keep_iptc": md.keep_iptc,
             "strip_all": md.strip_all,
-            "icc_to_srgb": md.icc_to_srgb,
         },
     }
 

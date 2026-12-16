@@ -19,6 +19,16 @@ from inyfinn_resizer.app.widgets.layout_helpers import SECTION_GAP
 # Najnowsza wersja pierwsza. Aktualizuj przy każdym wydaniu.
 CHANGELOG: list[tuple[str, str, list[str]]] = [
     (
+        "2.6.13",
+        "2026-12-16",
+        [
+            "Program domyślnie wyrzuca ukryte dane zdjęcia (EXIF, XMP, IPTC, miniatury, historia Photoshopa). JPG z Photoshopa jest przez to wyraźnie lżejszy, np. 167 KB → 99 KB.",
+            "Kolory zostają: zdjęcie z profilem (np. Adobe RGB) jest przed zapisem przeliczane na sRGB. Wcześniej WebP i AVIF z takiego zdjęcia wychodziły z wyblakłymi kolorami.",
+            "W ustawieniach formatu jest jedno pole „Zachowaj dane zdjęcia (aparat, autor, historia)” dla wszystkich formatów. TIFF zachowuje profil kolorów.",
+            "Sprawdzanie aktualizacji działa też na świeżym Windows (wcześniej błąd certyfikatu i aktualizacja się nie pojawiała).",
+        ],
+    ),
+    (
         "2.6.12",
         "2026-12-16",
         [

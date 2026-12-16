@@ -49,7 +49,7 @@ def fake_model(monkeypatch):
     monkeypatch.setattr(rm, "rmbg_models_dir", lambda: bundle)
     requests: list = []
 
-    def _urlopen(req, timeout=0):
+    def _urlopen(req, timeout=0, **_kw):
         requests.append(req)
         start = 0
         rng = req.headers.get("Range")
@@ -92,7 +92,7 @@ def test_download_resumes_partial_file(fake_model) -> None:
 def test_corrupt_download_is_rejected(fake_model, monkeypatch) -> None:
     spec, user, _bundle, _requests = fake_model
     bad = b"X" * len(PAYLOAD)
-    monkeypatch.setattr(rm.urllib.request, "urlopen", lambda req, timeout=0: _FakeResponse(bad))
+    monkeypatch.setattr(rm.urllib.request, "urlopen", lambda req, timeout=0, **_kw: _FakeResponse(bad))
     with pytest.raises(OSError, match="sumę kontrolną"):
         rm.download_model(spec.name)
     assert not (user / spec.filename).exists()

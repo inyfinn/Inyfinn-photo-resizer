@@ -321,7 +321,43 @@ def save_session(window: MainWindow) -> None:
     s.setValue("session", snapshot_from_window(window))
 
 
+KEEP_METADATA_MIGRATION_KEY = "migrations/keep_metadata_off_2613"
+
+
+def migrate_keep_metadata_off() -> bool:
+    """Jednorazowo (2.6.13): zapisane ustawienia i automatyczne profile dostają keep_metadata=false.
+
+    Do 2.6.12 domyślnie zostawały dane zdjęcia, więc w starych zapisach jest ``true`` bez wyboru użytkownika.
+    Flaga w QSettings: później zmiana w oknie Ustawienia rozszerzenia zostaje. Zwraca True, gdy migracja ruszyła.
+    """
+    s = _settings()
+    if str(s.value(KEEP_METADATA_MIGRATION_KEY, "false")).lower() in ("1", "true"):
+        return False
+    raw = s.value("session")
+    if isinstance(raw, dict) and isinstance(raw.get("format_opts"), dict):
+        raw["format_opts"]["keep_metadata"] = False
+        s.setValue("session", raw)
+    try:
+        import json
+
+        from inyfinn_resizer.core.presets import auto_profiles_dir, save_preset
+
+        for path in auto_profiles_dir().glob("auto-*.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data.get("format_opts"), dict):
+                    data["format_opts"]["keep_metadata"] = False
+                    save_preset(path, data)
+            except (OSError, ValueError, AttributeError):
+                continue
+    except Exception:
+        pass
+    s.setValue(KEEP_METADATA_MIGRATION_KEY, True)
+    return True
+
+
 def load_session(window: MainWindow) -> bool:
+    migrate_keep_metadata_off()
     raw = _settings().value("session")
     if not raw:
         return False

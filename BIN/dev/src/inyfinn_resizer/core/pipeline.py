@@ -28,9 +28,9 @@ from inyfinn_resizer.core.compressors.avif import avif_max_bytes
 from inyfinn_resizer.core.compressors.jpeg import FULL_CHROMA_MIN_QUALITY, full_chroma, pil_subsampling
 from inyfinn_resizer.core.formats.registry import output_extension
 from inyfinn_resizer.core.job import JobResult, JobSpec, JobStatus
-from inyfinn_resizer.core.metadata.exif import strip_metadata_file
 from inyfinn_resizer.core.transforms.image_ops import apply_resize, apply_scale_postprocess, apply_transforms
 from inyfinn_resizer.core.transforms.matte import apply_jpeg_matte
+from inyfinn_resizer.core.transforms.srgb import pil_prepare_export, to_srgb_pil, to_srgb_vips
 from inyfinn_resizer.core.transforms.background_removal import (
     downscale_for_rembg,
     rembg_max_edge,
@@ -155,17 +155,20 @@ def _save_vips(image, path: Path, fmt: str, opts, *, source_path: Path | None = 
     if source_path and fmt in ("webp", "jpeg") and not opts.lossless:
         q = _effective_lossy_quality(source_path, q)
 
+    if fmt != "tiff":  # TIFF bywa do druku: profil zostaje, bez przeliczenia
+        image = to_srgb_vips(image)
+    strip = not opts.keep_metadata
     if fmt == "jpeg":
         image = apply_jpeg_matte(image, opts)
         image.jpegsave(
-            str(path), Q=q, strip=not opts.keep_metadata,
+            str(path), Q=q, strip=strip,
             optimize_coding=opts.optimize, interlace=opts.progressive,
             subsample_mode="off" if full_chroma(q, opts.subsampling) else "on",
         )
     elif fmt == "png":
-        image.pngsave(str(path), compression=6, strip=not opts.keep_metadata)
+        image.pngsave(str(path), compression=6, strip=strip)
     elif fmt == "webp":
-        image.webpsave(str(path), Q=q, lossless=opts.lossless, strip=not opts.keep_metadata)
+        image.webpsave(str(path), Q=q, lossless=opts.lossless, strip=strip)
     elif fmt == "avif":
         if getattr(opts, "rgb_bitmap_only", True):
             image = vips_rgb_bitmap(image)
@@ -179,9 +182,16 @@ def _save_vips(image, path: Path, fmt: str, opts, *, source_path: Path | None = 
         ):
             image.heifsave(str(path), Q=q, lossless=opts.lossless, strip=True)
     elif fmt == "heic":
-        image.heifsave(str(path), Q=q, strip=not opts.keep_metadata)
+        image.heifsave(str(path), Q=q, strip=strip)
     elif fmt == "tiff":
-        image.tiffsave(str(path), compression="jpeg" if not opts.lossless else "none", Q=q)
+        tiff_args = {"compression": "jpeg" if not opts.lossless else "none", "Q": q}
+        if not strip:
+            image.tiffsave(str(path), **tiff_args)
+        else:
+            try:
+                image.tiffsave(str(path), keep="icc", **tiff_args)  # libvips 8.15+: EXIF/XMP/IPTC znikają, ICC zostaje
+            except Exception:
+                image.tiffsave(str(path), strip=False, **tiff_args)
     elif fmt == "bmp":
         image.bmpsave(str(path))
     elif fmt == "gif":
@@ -196,9 +206,9 @@ def _save_vips(image, path: Path, fmt: str, opts, *, source_path: Path | None = 
         image.write_to_file(str(path))
 
 
-def _save_png(im, path: Path) -> None:
+def _save_png(im, path: Path, **meta) -> None:
     """Pillow optimize=True na dużym RGBA potrafi trwać minuty — zlib 6 wystarcza."""
-    im.save(path, format="PNG", optimize=False, compress_level=6)
+    im.save(path, format="PNG", optimize=False, compress_level=6, **meta)
 
 
 def _save_pillow_rgba(job: JobSpec, out_path: Path) -> None:
@@ -226,6 +236,8 @@ def _save_pillow_rgba(job: JobSpec, out_path: Path) -> None:
         )
         if im.mode != "RGBA":
             im = im.convert("RGBA")
+        im = to_srgb_pil(im)
+        meta = pil_prepare_export(im, keep_metadata=opts.keep_metadata)
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
         fmt = job.output_format.lower()
@@ -235,7 +247,7 @@ def _save_pillow_rgba(job: JobSpec, out_path: Path) -> None:
             quality = _effective_lossy_quality(job.input_path, quality)
 
         if fmt == "png":
-            _save_png(im, out_path)
+            _save_png(im, out_path, **meta)
         elif fmt == "webp":
             im.save(
                 out_path,
@@ -243,6 +255,7 @@ def _save_pillow_rgba(job: JobSpec, out_path: Path) -> None:
                 quality=quality,
                 method=4,
                 lossless=opts.lossless,
+                **meta,
             )
         elif fmt == "avif":
             cap = None if opts.lossless else avif_max_bytes(opts.avif_max_kb)
@@ -260,9 +273,10 @@ def _save_pillow_rgba(job: JobSpec, out_path: Path) -> None:
             flat.save(
                 out_path, format="JPEG", quality=quality, optimize=True,
                 subsampling=pil_subsampling(quality, opts.subsampling),
+                **meta,
             )
         else:
-            _save_png(im, out_path)
+            _save_png(im, out_path, **meta)
     finally:
         im.close()
 
@@ -289,6 +303,10 @@ def _save_pillow_fallback(job: JobSpec, out_path: Path) -> None:
         im = apply_resize_pil(im, job.resize)
         im = apply_scale_postprocess_pil(im, job.resize)
         fmt = job.output_format.lower()
+        keep = job.format_opts.keep_metadata
+        if fmt not in ("tiff", "tif"):  # TIFF bywa do druku: bez przeliczenia na sRGB
+            im = to_srgb_pil(im)
+        meta = pil_prepare_export(im, keep_metadata=keep, keep_icc=fmt in ("tiff", "tif"))
         if fmt in ("jpeg", "jpg", "bmp", "pdf", "jp2"):
             im = rgb_bitmap(im)
         elif fmt == "avif" and job.format_opts.rgb_bitmap_only:
@@ -306,11 +324,12 @@ def _save_pillow_fallback(job: JobSpec, out_path: Path) -> None:
                 out_path, format=fmt_save, quality=quality, optimize=True,
                 progressive=job.format_opts.progressive,
                 subsampling=pil_subsampling(quality, job.format_opts.subsampling),
+                **meta,
             )
         elif fmt_save == "WEBP":
-            im.save(out_path, format="WEBP", quality=quality)
+            im.save(out_path, format="WEBP", quality=quality, **meta)
         elif fmt_save == "PNG":
-            _save_png(im, out_path)
+            _save_png(im, out_path, **meta)
         elif fmt_save == "AVIF":
             cap = None if job.format_opts.lossless else avif_max_bytes(job.format_opts.avif_max_kb)
             if not save_avif_capped(
@@ -319,13 +338,13 @@ def _save_pillow_fallback(job: JobSpec, out_path: Path) -> None:
                 _save_png(im, out_path)
                 raise OSError("AVIF: nie udało się zapisać w limicie wagi")
         elif fmt_save == "TIFF":
-            im.save(out_path, format="TIFF", compression="tiff_lzw")
+            im.save(out_path, format="TIFF", compression="tiff_lzw", **meta)
         elif fmt_save == "HEIC":
-            _save_heic_pillow(im, out_path, quality)
+            _save_heic_pillow(im, out_path, quality, **meta)
         elif fmt_save == "JP2":
             _save_jp2_pillow(im, out_path, quality)
         else:
-            im.save(out_path)
+            im.save(out_path, **meta)
     finally:
         im.close()
 
@@ -383,6 +402,9 @@ def _save_animated(job: JobSpec, out_path: Path) -> None:
             src.seek(index)
             durations.append(int(src.info.get("duration", 80) or 80))
             frame = src.convert("RGBA")
+            if src.info.get("icc_profile") and not frame.info.get("icc_profile"):
+                frame.info["icc_profile"] = src.info["icc_profile"]
+            frame = to_srgb_pil(frame)
             frame = apply_transforms_pil(frame, transforms)
             frame = apply_resize_pil(frame, resize)
             frame = apply_scale_postprocess_pil(frame, resize)
@@ -396,6 +418,7 @@ def _save_animated(job: JobSpec, out_path: Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fmt = job.output_format.lower()
     opts = job.format_opts
+    meta = pil_prepare_export(frames[0], keep_metadata=opts.keep_metadata)
     try:
         if fmt == "gif":
             frames[0].save(
@@ -419,18 +442,19 @@ def _save_animated(job: JobSpec, out_path: Path) -> None:
                 quality=max(0, min(100, opts.quality)),
                 method=4,
                 lossless=opts.lossless,
+                **meta,
             )
     finally:
         for frame in frames:
             frame.close()
 
 
-def _save_heic_pillow(im: Image.Image, out_path: Path, quality: int) -> None:
+def _save_heic_pillow(im: Image.Image, out_path: Path, quality: int, **meta) -> None:
     try:
         import pillow_heif
 
         pillow_heif.register_heif_opener()
-        im.save(out_path, format="HEIF", quality=quality)
+        im.save(out_path, format="HEIF", quality=quality, **meta)
         return
     except Exception:
         pass
@@ -507,7 +531,7 @@ def _post_compress(path: Path, fmt: str, opts, *, source_bytes: int = 0) -> str:
             target_tolerance=opts.target_tolerance,
             subsampling_mode=opts.subsampling,
         )
-    elif fmt == "webp":
+    elif fmt == "webp" and not opts.keep_metadata:  # cwebp na Windows kopiuje tylko ICC: EXIF/XMP by zgubił
         tmp = path.with_suffix(".cwebp.tmp.webp")
         ok, msg = compress_webp_cwebp(path, tmp, opts.quality, opts.lossless)
         if ok and tmp.exists() and tmp.stat().st_size < path.stat().st_size:
@@ -675,13 +699,6 @@ def process_job(job: JobSpec, *, overwrite: bool = True) -> JobResult:
                 _post_compress(staging, fmt, job.format_opts, source_bytes=src_bytes)
             except Exception:
                 pass  # pngquant/gifsicle opcjonalne — plik już zapisany
-
-        if (
-            job.metadata.strip_all
-            or not job.metadata.keep_exif
-            or (fmt == "avif" and job.format_opts.rgb_bitmap_only)
-        ):
-            strip_metadata_file(staging, job.metadata)
 
         if in_place:
             os.replace(staging, out)
