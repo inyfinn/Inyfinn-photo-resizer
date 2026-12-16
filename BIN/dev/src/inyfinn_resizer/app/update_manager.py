@@ -33,6 +33,7 @@ from inyfinn_resizer.utils.update_cache import (
 from inyfinn_resizer.utils.update_release import ReleaseInfo
 from inyfinn_resizer.utils.update_config import RELEASES_PAGE_URL
 from inyfinn_resizer.utils.update_errors import friendly_update_error
+from inyfinn_resizer.utils.update_leftovers import retry_leftovers
 from inyfinn_resizer.utils.update_success import consume_pending_update, mark_pending_success
 from inyfinn_resizer.utils.version_compare import is_newer
 from inyfinn_resizer.workers.update_worker import CheckThread, DownloadThread, UpdateWorker
@@ -125,12 +126,35 @@ class UpdateManager(QObject):
                     _last_install_log(),
                 )
             return
+        log_event("Aktualizacja", f"potwierdzono v{version} po restarcie")
+        root = install_root()
+        leftovers = retry_leftovers(updates_dir(), root) if root else []
+        if leftovers:
+            self._show_leftovers(version, leftovers)
+            return
         show_info(
             self._window,
             "Aktualizacja",
             f"Udało się zaktualizować do wersji {version}.",
         )
-        log_event("Aktualizacja", f"potwierdzono v{version} po restarcie")
+
+    def _show_leftovers(self, version: str, leftovers: list[Path]) -> None:
+        """Aktualizacja się udała, ale kilku plików starej wersji nie dało się usunąć."""
+        log_event("Aktualizacja", f"zostało {len(leftovers)} plików starej wersji")
+        nb = " "
+        n = len(leftovers)
+        word = "plik" if n == 1 else "pliki" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "plików"
+        text = (
+            f"Udało się zaktualizować do wersji {version}. Program działa normalnie.\n\n"
+            f"Windows nie pozwolił usunąć {n}{nb}{word} starej wersji (zwykle trzyma je antywirus). "
+            f"Nie przeszkadzają. Usunę je przy następnej{nb}aktualizacji.\n\n"
+            f"Chcesz od razu? Kliknij „Otwórz folder” i usuń pliki z{nb}listy w{nb}szczegółach "
+            f"(pełne ścieżki można tam skopiować). Innych plików w{nb}tym folderze nie{nb}ruszaj."
+        )
+        details = "\n".join(str(p) for p in leftovers)
+        if ManualDownloadDialog(text, details, self._window, accept_text="Otwórz folder").exec():
+            # explorer /select zaznacza pierwszy plik z listy w jego folderze.
+            subprocess.Popen(["explorer", "/select,", str(leftovers[0])])
 
     @staticmethod
     def open_releases_page() -> None:

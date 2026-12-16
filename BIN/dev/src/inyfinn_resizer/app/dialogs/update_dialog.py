@@ -183,7 +183,7 @@ class UpdateDialog(AppDialog):
 class ManualDownloadDialog(AppDialog):
     """Aktualizacja się nie udała: zdanie po ludzku, techniczne logi pod „Pokaż szczegóły”, ręczne pobranie."""
 
-    def __init__(self, text: str, details: str, parent=None) -> None:
+    def __init__(self, text: str, details: str, parent=None, accept_text: str = "Pobierz ręcznie") -> None:
         super().__init__(parent)
         self.setWindowTitle("Aktualizacja")
         self.setMinimumWidth(460)
@@ -215,7 +215,7 @@ class ManualDownloadDialog(AppDialog):
         close.clicked.connect(self.reject)
         buttons.addWidget(close)
         buttons.addStretch(1)
-        download = QPushButton("Pobierz ręcznie")
+        download = QPushButton(accept_text)
         self.polish_button(download, primary=True)
         download.setDefault(True)
         download.clicked.connect(self.accept)

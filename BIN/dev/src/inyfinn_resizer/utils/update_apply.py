@@ -13,6 +13,76 @@ from inyfinn_resizer.utils.update_ui_ps import DK_UI_PS
 # Czcionki DK z paczki programu (Lato, Mindset) dla okien skryptu.
 _FONTS_DIR = Path(__file__).resolve().parent.parent / "app" / "themes" / "fonts"
 
+# Sprzątanie plików starej wersji w _internal (2.6.14). Kasuje WYŁĄCZNIE pojedyncze pliki, których nie ma
+# w nowej paczce, tylko wewnątrz _internal tej instalacji, bez wchodzenia w linki/junction. Nigdy nie przerywa
+# aktualizacji: czego nie da się usunąć, trafia do $LeftoversPath i program pokazuje to po restarcie.
+CLEANUP_PS = r"""
+function Get-TreeNoLinks {
+    param([string]$Dir, [switch]$Dirs)
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($Dir)
+    while ($stack.Count -gt 0) {
+        $d = $stack.Pop()
+        foreach ($i in @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) {
+            if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            if ($i.PSIsContainer) {
+                $stack.Push($i.FullName)
+                if ($Dirs) { $i.FullName }
+            } elseif (-not $Dirs) {
+                $i.FullName
+            }
+        }
+    }
+}
+
+function Remove-StaleFiles {
+    param([string]$NewDir, [string]$OldDir)
+    $failed = New-Object System.Collections.Generic.List[string]
+    try {
+        $root = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\')
+        $old = [IO.Path]::GetFullPath($OldDir).TrimEnd('\')
+        $new = [IO.Path]::GetFullPath($NewDir).TrimEnd('\')
+        # Bezpieczniki: tylko folder _internal tej instalacji (nie korzeń dysku), z naszym programem w środku.
+        if ($root.Length -le 3) { Write-Log "Sprzątanie pominięte: folder instalacji to korzeń dysku ($root)"; return }
+        if ((Split-Path -Leaf $old) -ne '_internal') { Write-Log "Sprzątanie pominięte: $old to nie _internal"; return }
+        if (-not $old.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { Write-Log "Sprzątanie pominięte: $old poza $root"; return }
+        if (-not (Test-Path -LiteralPath (Join-Path $old 'inyfinn_resizer') -PathType Container)) { Write-Log "Sprzątanie pominięte: w $old nie ma programu"; return }
+        if ((Get-Item -LiteralPath $old -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Write-Log "Sprzątanie pominięte: $old to link"; return }
+
+        $keep = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        foreach ($f in @(Get-TreeNoLinks $new)) { [void]$keep.Add($f.Substring($new.Length)) }
+        $keepDirs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        foreach ($d in @(Get-TreeNoLinks $new -Dirs)) { [void]$keepDirs.Add($d.Substring($new.Length)) }
+        # Nowa paczka podejrzanie mała = coś nie tak z rozpakowaniem, nic nie kasujemy.
+        if ($keep.Count -lt 100) { Write-Log "Sprzątanie pominięte: nowa paczka ma tylko $($keep.Count) plików"; return }
+
+        $removed = 0
+        foreach ($f in @(Get-TreeNoLinks $old)) {
+            if ($keep.Contains($f.Substring($old.Length))) { continue }
+            if (-not $f.StartsWith($old + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $gone = $false
+            for ($try = 1; $try -le 3 -and -not $gone; $try++) {
+                try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop; $gone = $true }
+                catch { Start-Sleep -Milliseconds 700 }
+            }
+            if ($gone) { $removed++ } else { $failed.Add($f) }
+        }
+        # Puste foldery starej wersji, od najgłębszych. Delete bez rekurencji odmawia, gdy coś w środku zostało.
+        foreach ($d in @(Get-TreeNoLinks $old -Dirs | Sort-Object Length -Descending)) {
+            if ($keepDirs.Contains($d.Substring($old.Length))) { continue }
+            try { [IO.Directory]::Delete($d) } catch {}
+        }
+        Write-Log "Sprzątanie starej wersji: usunięto $removed plików, nie dało się usunąć $($failed.Count)"
+    } catch {
+        Write-Log "Sprzątanie starej wersji przerwane: $($_.Exception.Message)"
+    }
+    if ($failed.Count -gt 0) {
+        foreach ($f in $failed) { Write-Log "Nie usunięto: $f" }
+        try { Set-Content -LiteralPath $LeftoversPath -Value $failed -Encoding UTF8 } catch {}
+    }
+}
+"""
+
 
 def _ps_literal(path: Path) -> str:
     return str(path.resolve()).replace("'", "''")
@@ -85,6 +155,7 @@ $LogPath = '{_ps_literal(log_path)}'
 $Layout = '{layout}'
 $ReleasesUrl = '{RELEASES_PAGE_URL}'
 $FontsDir = '{_ps_literal(_FONTS_DIR)}'
+$LeftoversPath = '{_ps_literal(log_path.parent / "leftovers.txt")}'
 
 function Write-Log {{
     param([string]$Message)
@@ -106,6 +177,7 @@ function Update-Ui {{
     [System.Windows.Forms.Application]::DoEvents()
 }}
 {DK_UI_PS}
+{CLEANUP_PS}
 
 function Show-InstallError {{
     param([string]$Message)
@@ -205,6 +277,8 @@ try {{
         if (-not (Test-Path $srcBin)) {{ throw "Brak folderu BIN w pakiecie aktualizacji" }}
         Invoke-RobocopyRetry -Source $srcBin -Destination $dstBin
         Write-Log "Skopiowano BIN"
+        Update-Ui "Usuwanie plików starej wersji…" 70
+        Remove-StaleFiles -NewDir (Join-Path $srcBin "_internal") -OldDir (Join-Path $dstBin "_internal")
 
         Update-Ui "Aktualizacja launchera…" 80
         $rootExe = Join-Path $tempExtract "InyfinnPhotoResizer.exe"
@@ -227,6 +301,8 @@ try {{
         $internalDst = Join-Path $InstallRoot "_internal"
         if (Test-Path $internalSrc) {{
             Invoke-RobocopyRetry -Source $internalSrc -Destination $internalDst
+            Update-Ui "Usuwanie plików starej wersji…" 80
+            Remove-StaleFiles -NewDir $internalSrc -OldDir $internalDst
         }}
         Write-Log "Skopiowano układ flat"
     }} else {{
@@ -243,6 +319,10 @@ try {{
     Start-Process -FilePath $Launcher
 }}
 catch {{
+    # Rozpakowana paczka nieudanej próby nie zostaje w TEMP (nazwa zawsze inyfinn-update-<wersja>-...).
+    if ($tempExtract -and (Split-Path -Leaf $tempExtract) -like "inyfinn-update-*") {{
+        Remove-Item -LiteralPath $tempExtract -Recurse -Force -ErrorAction SilentlyContinue
+    }}
     Show-InstallError ("Aktualizacja nie powiodła się:`n`n" + $_.Exception.Message)
     exit 1
 }}

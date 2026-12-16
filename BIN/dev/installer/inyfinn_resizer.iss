@@ -1,6 +1,6 @@
 ; Inno Setup script for Inyfinn Photo Resizer
 #define MyAppName "Inyfinn Photo Resizer"
-#define MyAppVersion "2.6.13"
+#define MyAppVersion "2.6.14"
 #define MyAppPublisher "Inyfinn"
 #define MyAppExeName "InyfinnPhotoResizer.exe"
 #define MyAppMutex "InyfinnPhotoResizerAppMutex"
@@ -29,7 +29,7 @@ VersionInfoCompany=Inyfinn
 VersionInfoCopyright=Inyfinn
 VersionInfoProductName={#MyAppName}
 VersionInfoProductTextVersion={#MyAppVersion}
-VersionInfoVersion=2.6.13.0
+VersionInfoVersion=2.6.14.0
 UninstallDisplayName={#MyAppName}
 
 ; Podpis Authenticode: BIN/dev/scripts/sign_file.ps1 (po ISCC). Bez PFX = lokalny cert Inyfinn.
@@ -79,6 +79,24 @@ function InitializeUninstall(): Boolean;
 begin
   KillAppProcesses;
   Result := True;
+end;
+
+// 2.6.14: setup.exe na starszą wersję nie zostawia plików poprzedniej. Kasuje {app}\_internal tylko wtedy,
+// gdy w {app} jest nasz EXE, a w _internal nasz pakiet (inna aplikacja PyInstallera ma też _internal).
+// DelTree nie zgłasza błędu: czego nie da się usunąć, zostaje i zostanie nadpisane przez [Files].
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Internal: String;
+begin
+  if CurStep = ssInstall then
+  begin
+    Internal := ExpandConstant('{app}\_internal');
+    if FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and DirExists(Internal + '\inyfinn_resizer') then
+    begin
+      if not DelTree(Internal, True, True, True) then
+        Log('Nie wszystkie pliki starej wersji dało się usunąć: ' + Internal);
+    end;
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

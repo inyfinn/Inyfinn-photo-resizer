@@ -237,11 +237,11 @@ def _save_pillow_rgba(job: JobSpec, out_path: Path) -> None:
         if im.mode != "RGBA":
             im = im.convert("RGBA")
         im = to_srgb_pil(im)
+        opts = job.format_opts
         meta = pil_prepare_export(im, keep_metadata=opts.keep_metadata)
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
         fmt = job.output_format.lower()
-        opts = job.format_opts
         quality = max(0, min(100, opts.quality))
         if not opts.lossless and fmt in ("webp", "jpeg"):
             quality = _effective_lossy_quality(job.input_path, quality)

@@ -235,3 +235,34 @@ Z DAM bierzemy **kanały**, nie limit wagi:
 - **2.6.9 (26.10.2026) TIFF z przezroczystością:** `image_loader._cmyk_array_to_rgb` kładł CMYK+alfa (Photoshop, `ExtraSamples=1` = alfa przemnożona) na CZARNE tło — PNG wychodził z czarnym tłem. Teraz loader zwraca RGBA, cofa przemnożenie (`_unpremultiply`), spłaszcza dopiero zapis do formatu bez alfy (biało, `rgb_bitmap`). Drugi błąd: RGB+alfa (4 kanały) szedł do gałęzi CMYK — teraz CMYK tylko gdy `photometric == 5`. Test: `tests/test_tiff_alpha.py`.
 - **Pułapka stacji (26.10.2026):** na komputerze KRZYSZTOFWI coś ubijało każdy `python.exe` (także systemowy) po ok. 1 s, bez śladu i z kodem 0; `pythonw.exe` żył. Testy i build szły przez `pythonw.exe` (`Start-Process -RedirectStandardOutput`, tymczasowa kopia `package_release_safe.ps1` z `pythonw`). Pełne `pytest tests` trwa ok. 43 min. Przyczyny nie znaleziono.
 - **2.6.10 (26.10.2026) przełącznik motywu:** `ThemeToggle` to teraz podklasa `SwitchBox` (ten sam przełącznik co w Opcjach zaawansowanych) z napisem „Ciemny motyw”, włączony = ciemny. Usunięte: rysowane słońce/księżyc, etykieta „Motyw”, blok QSS `#themeToggleWidget` (min 72×32 + margines), tokeny `@SWITCH_SUN@`/`@SWITCH_MOON@`, `_readable_on`, `_luminance`. API bez zmian: `toggled(bool)`, `set_dark`, `is_dark`.
+- **2.6.12 (16.12.2026):** (1) gęstość odstępów dobierana też po ręcznej zmianie rozmiaru okna (`_density_for_current_size`, opóźnienie 60 ms), min. wysokość okna = treść przy poziomie 2 (`fit_window_size`). (2) Skrypt aktualizacji: nowy folder rozpakowania przy każdej próbie, rozpakowanie przez `System.IO.Compression.ZipFile` (w czystym Windows Sandbox `Expand-Archive` nie załadował modułu), czeka na każdy proces z folderu instalacji. Błąd Ewy („llvmlite.dll używany przez inny proces”) odtworzony w Sandbox: plik w starym folderu `inyfinn-update-<v>` w TEMP trzymany przez inny proces, `Remove-Item` w skrypcie 2.6.11 pada. Kto ma 2.6.11 i ten błąd: raz ręcznie setup 2.6.12.
+- **Repo do wydania:** na tej stacji nie ma klonu gita (X: bez `.git`). Wydanie 2.6.12: płytki klon do scratchpada, skopiowane zmienione pliki (różnice X: vs repo były tylko CRLF), commit, push, `gh release create`.
+- **Test w Windows Sandbox:** plik `.wsb` z folderem `in` (tylko odczyt: setupy, ZIP, skrypty aktualizacji wygenerowane z `_build_script_body` ze ścieżkami profilu WDAGUtilityAccount, `layout=flat`) i `out` (raport, zrzuty), `LogonCommand` uruchamia test PowerShell; instalacja `/VERYSILENT`, tytuł okna = wersja.
+- **2.6.13 (kod gotowy 16.12.2026, NIE wydany, czeka na zgodę Krzysztofa):** domyślnie bez ukrytych danych (`keep_metadata=False`, `core/transforms/srgb.py` przelicza ICC na sRGB przed zapisem, TIFF `keep="icc"` bez przeliczania, jedno pole w `FormatSettingsDialog`, migracja `migrations/keep_metadata_off_2613`, `strip_metadata_file` usunięta, testy `tests/test_metadata_strip.py`). PNG: przy „zachowaj” pngquant/oxipng i tak zdejmują dane (bez zmian). HTTPS przez `utils/net.py` (certifi + magazyn Windows).
+- **Sandbox, prawdziwa aktualizacja z 2.6.11 (16.12.2026):** (1) na świeżym Windows sprawdzanie i pobieranie padają: `CERTIFICATE_VERIFY_FAILED` (Python nie dociąga certyfikatów głównych GitHuba; api.github.com i serwer plików mają różne łańcuchy). Naprawione w 2.6.13 przez certifi. (2) Po „dociągnięciu” certyfikatów (Invoke-WebRequest na oba adresy) 2.6.11 pobiera ZIP, ale jej skrypt pada na `Expand-Archive` (moduł się nie ładuje) — naprawione w 2.6.12 (ZipFile .NET). Wniosek: z 2.6.11 nie da się pewnie zaktualizować automatycznie, ręcznie setup. Automat UIA w sandboksie: przycisk „Zainstaluj”, potem okno „Tak”; pozycji menu Qt „Sprawdź aktualizacje…” UIA nie znajduje.
+
+## 2.6.13 wydana (16.12.2026)
+
+- GitHub Release v2.6.13 (Latest), commity a912f25 i a88c3f2. SHA256: setup e69e2cfe…, zip acb842d7….
+- Ręczne pobranie, gdy auto-aktualizacja zawiedzie: `utils/update_config.RELEASES_PAGE_URL` (releases/latest),
+  przycisk „Pobierz ręcznie” w `UpdateDialog`, `ManualDownloadDialog` po nieudanej instalacji
+  (`consume_pending_update` wykrywa znacznik z inną wersją), okno błędu w skrypcie PS (`Show-DkErrorDialog`).
+- Okna skryptu aktualizacji w stylu DK: `utils/update_ui_ps.py` (zwykły string wstawiany do f-stringa skryptu).
+  Czcionki kopiowane z `_internal/.../themes/fonts` do %TEMP% przed wczytaniem (wczytany plik jest zablokowany,
+  a robocopy podmienia `_internal`).
+- PUŁAPKA: PowerShell traktuje „ ” ‘ ’ jak zwykłe cudzysłowy. W kodzie skryptu (poza komentarzami) tylko proste
+  cudzysłowy; pilnuje tego `tests/test_update_errors.py`.
+- Błędy po ludzku: `utils/update_errors.friendly_update_error`, techniczny tekst tylko pod „Pokaż szczegóły”
+  (zasada usera, DS reguła S149).
+
+## 2.6.14 przygotowana, NIE wydana (16.12.2026)
+
+- Aktualizacja sprząta pliki starej wersji: `CLEANUP_PS` w `utils/update_apply.py` (`Remove-StaleFiles`). Kasuje pojedyncze
+  pliki z `_internal`, których nie ma w nowej paczce. Bezpieczniki: folder musi nazywać się `_internal`, leżeć w `$InstallRoot`
+  (nie korzeń dysku), mieć `inyfinn_resizer\`, nie być linkiem; nowa paczka ≥ 100 plików; bez wchodzenia w junction/linki.
+  Nigdy nie przerywa aktualizacji. Czego nie usunie → `updates/leftovers.txt`.
+- Po restarcie `utils/update_leftovers.retry_leftovers` ponawia (tylko pliki w `_internal`), resztę pokazuje okno DK
+  z „Otwórz folder” i ścieżkami pod „Pokaż szczegóły” (`UpdateManager._show_leftovers`).
+- setup.exe: `CurStepChanged(ssInstall)` w `.iss` robi `DelTree({app}\_internal)` tylko, gdy jest nasz EXE i `_internal\inyfinn_resizer`.
+- NAPRAWIONE: w 2.6.13 usuwanie tła padało (`UnboundLocalError: opts` w `pipeline._save_pillow_rgba`). Trzeba wydać 2.6.14.
+- Testy: `tests/test_update_cleanup.py` (junction nie jest śledzony, zablokowany plik ląduje na liście, obcy folder nietknięty).

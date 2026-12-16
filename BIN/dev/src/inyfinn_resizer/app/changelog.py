@@ -19,6 +19,17 @@ from inyfinn_resizer.app.widgets.layout_helpers import SECTION_GAP
 # Najnowsza wersja pierwsza. Aktualizuj przy każdym wydaniu.
 CHANGELOG: list[tuple[str, str, list[str]]] = [
     (
+        "2.6.14",
+        "2026-12-16",
+        [
+            "Naprawione usuwanie tła: w 2.6.13 kończyło się błędem.",
+            "Aktualizacja usuwa pliki poprzedniej wersji, których nowa już nie używa. Folder programu nie puchnie od starych bibliotek.",
+            "Usuwa tylko pliki wewnątrz folderu programu i tylko gdy jest w nim Inyfinn Photo Resizer. Ustawień, modeli i logów nie rusza.",
+            "Gdy jakiegoś pliku nie da się usunąć (np. trzyma go antywirus), aktualizacja i tak się kończy. Program spróbuje ponownie i pokaże listę z przyciskiem „Otwórz folder”.",
+            "Instalator setup.exe też czyści pliki starej wersji przed instalacją.",
+        ],
+    ),
+    (
         "2.6.13",
         "2026-12-16",
         [
